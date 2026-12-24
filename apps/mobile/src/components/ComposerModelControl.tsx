@@ -2,7 +2,8 @@ import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useGT, useMessages } from "gt-react-native";
-import { Platform } from "react-native";
+import { useRef, useState } from "react";
+import { Platform, useWindowDimensions, type ViewInstance } from "react-native";
 import {
   buildTraitsTriggerDisplay,
   getDescriptorStringValue,
@@ -14,7 +15,7 @@ import {
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
-import { Menu } from "./ui/Menu";
+import { ComposerEffortPopover, type EffortPopoverFrame } from "./ComposerEffortPopover";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
 
@@ -38,6 +39,14 @@ export function ComposerModelControl(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const anchorRef = useRef<ViewInstance>(null);
+  const [anchor, setAnchor] = useState<{
+    readonly frame: EffortPopoverFrame;
+    readonly modelKey: string;
+    readonly viewport: string;
+  } | null>(null);
+  const { width, height } = useWindowDimensions();
+  const viewport = `${width}:${height}`;
   const descriptors = resolveProviderOptionDescriptors({
     capabilities: props.modelOption?.capabilities,
     selections: props.selection?.options,
@@ -66,6 +75,33 @@ export function ComposerModelControl(props: {
       })
     : null;
   const shortLabel = props.modelOption?.shortName ?? label;
+  const onReasoningChange = props.onReasoningChange;
+  const reasoning =
+    Platform.OS === "ios" && Platform.isPad && onReasoningChange && !props.disabled
+      ? descriptors.find(isReasoningSelect)
+      : undefined;
+  const isPromptControlled = reasoning?.id === promptTraits.primarySelectDescriptor?.id;
+  const choices =
+    reasoning && !(isPromptControlled && promptTraits.ultrathinkInBodyText)
+      ? selectableProviderOptionChoices(reasoning)
+      : [];
+  const modelKey = JSON.stringify([
+    props.selection?.instanceId,
+    props.selection?.model,
+    reasoning?.id,
+  ]);
+  const canHold = reasoning !== undefined && choices.length > 0;
+  if (anchor && (!canHold || anchor.modelKey !== modelKey || anchor.viewport !== viewport)) {
+    setAnchor(null);
+  }
+  const open = () => {
+    anchorRef.current?.measureInWindow((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        setAnchor({ frame: { x, y, width, height }, modelKey, viewport });
+      }
+    });
+  };
+  const close = () => setAnchor(null);
   const button = (
     <ComposerInlineControl
       accessibilityLabel={[
@@ -131,49 +167,45 @@ export function ComposerModelControl(props: {
       }
       maxWidth="100%"
       onPress={props.onPress}
+      anchorRef={canHold ? anchorRef : undefined}
+      onLongPress={canHold ? open : undefined}
+      longPressLabel={canHold ? reasoning?.label : undefined}
     />
   );
-  const onReasoningChange = props.onReasoningChange;
-  const reasoning =
-    Platform.OS === "ios" && Platform.isPad && onReasoningChange && !props.disabled
-      ? descriptors.find(isReasoningSelect)
-      : undefined;
-  if (
-    !reasoning ||
-    !onReasoningChange ||
-    (reasoning.id === promptTraits.primarySelectDescriptor?.id && promptTraits.ultrathinkInBodyText)
-  ) {
-    return button;
-  }
-  const choices = selectableProviderOptionChoices(reasoning);
-  if (choices.length === 0) return button;
+  const showPopover =
+    anchor &&
+    reasoning &&
+    onReasoningChange &&
+    canHold &&
+    anchor.modelKey === modelKey &&
+    anchor.viewport === viewport;
   const current =
-    reasoning.id === promptTraits.primarySelectDescriptor?.id &&
-    promptTraits.ultrathinkPromptControlled
+    isPromptControlled && promptTraits.ultrathinkPromptControlled
       ? null
-      : getDescriptorStringValue(reasoning, props.selection, props.reportedSelection);
+      : getDescriptorStringValue(reasoning ?? null, props.selection, props.reportedSelection);
   return (
-    <Menu
-      shouldOpenOnLongPress
-      title={reasoning.label}
-      actions={choices.map((choice) => ({
-        id: choice.id,
-        title: choice.label,
-        state: choice.id === current ? "on" : "off",
-      }))}
-      onPressAction={({ nativeEvent }) => {
-        if (!choices.some((choice) => choice.id === nativeEvent.event)) return;
-        const change = getTraitSelectChange(
-          { ...promptTraits, descriptors },
-          reasoning,
-          props.prompt,
-          nativeEvent.event,
-        );
-        if (change)
-          onReasoningChange({ prompt: change.prompt, options: change.modelOptions ?? [] });
-      }}
-    >
+    <>
       {button}
-    </Menu>
+      {showPopover ? (
+        <ComposerEffortPopover
+          anchor={anchor.frame}
+          label={reasoning.label}
+          choices={choices}
+          current={current}
+          onClose={close}
+          onPick={(choiceId) => {
+            close();
+            const change = getTraitSelectChange(
+              { ...promptTraits, descriptors },
+              reasoning,
+              props.prompt,
+              choiceId,
+            );
+            if (change)
+              onReasoningChange({ prompt: change.prompt, options: change.modelOptions ?? [] });
+          }}
+        />
+      ) : null}
+    </>
   );
 }

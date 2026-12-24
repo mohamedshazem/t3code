@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import { useCallback, useRef, useState } from "react";
 import {
   Platform,
@@ -11,6 +11,7 @@ import {
   type PressableProps,
   type StyleProp,
   type ViewStyle,
+  type ViewInstance,
 } from "react-native";
 
 import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
@@ -42,7 +43,9 @@ export function ComposerInlineControl(props: {
   readonly iconOnly?: boolean;
   readonly maxWidth?: ViewStyle["maxWidth"];
   readonly onPress?: () => void;
-  readonly onTouchStart?: PressableProps["onTouchStart"];
+  readonly anchorRef?: Ref<ViewInstance> | undefined;
+  readonly onLongPress?: (() => void) | undefined;
+  readonly longPressLabel?: string | undefined;
   readonly selected?: boolean;
   readonly static?: boolean;
   readonly chevronDirection?: "down" | "right";
@@ -61,6 +64,7 @@ export function ComposerInlineControl(props: {
       }}
     >
       <Pressable
+        ref={props.anchorRef}
         accessibilityLabel={props.accessibilityLabel ?? props.label}
         accessibilityHint={props.accessibilityHint}
         accessibilityRole={props.static ? undefined : "button"}
@@ -70,7 +74,15 @@ export function ComposerInlineControl(props: {
         className="h-[44px] flex-row items-center gap-2 rounded-xl px-2 active:bg-subtle"
         disabled={props.disabled || props.static}
         onPress={props.onPress}
-        onTouchStart={props.onTouchStart}
+        onLongPress={props.onLongPress}
+        accessibilityActions={
+          props.onLongPress && props.longPressLabel
+            ? [{ name: "longpress", label: props.longPressLabel }]
+            : undefined
+        }
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "longpress") props.onLongPress?.();
+        }}
         style={{ opacity: props.disabled ? 0.45 : 1 }}
       >
         {props.renderIcon ? (
