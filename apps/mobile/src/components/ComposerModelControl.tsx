@@ -1,15 +1,27 @@
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useGT, useMessages } from "gt-react-native";
+import { Platform } from "react-native";
 import {
   buildTraitsTriggerDisplay,
+  getDescriptorStringValue,
   getPromptControlledTraits,
+  getTraitSelectChange,
+  isReasoningSelect,
+  selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
+import { Menu } from "./ui/Menu";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
+
+export type ModelReasoningChange = {
+  readonly prompt: string;
+  readonly options: ReadonlyArray<ProviderOptionSelection>;
+};
 
 export function ComposerModelControl(props: {
   readonly modelOption: ModelOption | null;
@@ -22,6 +34,7 @@ export function ComposerModelControl(props: {
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
   readonly onPress: () => void;
+  readonly onReasoningChange?: ((change: ModelReasoningChange) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -53,7 +66,7 @@ export function ComposerModelControl(props: {
       })
     : null;
   const shortLabel = props.modelOption?.shortName ?? label;
-  return (
+  const button = (
     <ComposerInlineControl
       accessibilityLabel={[
         gt`Model and reasoning settings`,
@@ -119,5 +132,48 @@ export function ComposerModelControl(props: {
       maxWidth="100%"
       onPress={props.onPress}
     />
+  );
+  const onReasoningChange = props.onReasoningChange;
+  const reasoning =
+    Platform.OS === "ios" && Platform.isPad && onReasoningChange && !props.disabled
+      ? descriptors.find(isReasoningSelect)
+      : undefined;
+  if (
+    !reasoning ||
+    !onReasoningChange ||
+    (reasoning.id === promptTraits.primarySelectDescriptor?.id && promptTraits.ultrathinkInBodyText)
+  ) {
+    return button;
+  }
+  const choices = selectableProviderOptionChoices(reasoning);
+  if (choices.length === 0) return button;
+  const current =
+    reasoning.id === promptTraits.primarySelectDescriptor?.id &&
+    promptTraits.ultrathinkPromptControlled
+      ? null
+      : getDescriptorStringValue(reasoning, props.selection, props.reportedSelection);
+  return (
+    <Menu
+      shouldOpenOnLongPress
+      title={reasoning.label}
+      actions={choices.map((choice) => ({
+        id: choice.id,
+        title: choice.label,
+        state: choice.id === current ? "on" : "off",
+      }))}
+      onPressAction={({ nativeEvent }) => {
+        if (!choices.some((choice) => choice.id === nativeEvent.event)) return;
+        const change = getTraitSelectChange(
+          { ...promptTraits, descriptors },
+          reasoning,
+          props.prompt,
+          nativeEvent.event,
+        );
+        if (change)
+          onReasoningChange({ prompt: change.prompt, options: change.modelOptions ?? [] });
+      }}
+    >
+      {button}
+    </Menu>
   );
 }

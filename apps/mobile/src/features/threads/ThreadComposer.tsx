@@ -110,7 +110,10 @@ import {
 import { fileRoutePathSegments } from "../files/filePath";
 import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
-import { ComposerModelControl } from "../../components/ComposerModelControl";
+import {
+  ComposerModelControl,
+  type ModelReasoningChange,
+} from "../../components/ComposerModelControl";
 import {
   composerStripAttachments,
   type DraftComposerFileAttachment,
@@ -157,6 +160,8 @@ import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
+import { selectThreadModel } from "../../state/thread-model-selection";
+import { rememberModelOptions } from "../../state/use-model-option-memory";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
   useThreadSettingsSheetPresentation,
@@ -170,6 +175,9 @@ const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 
 export interface ThreadComposerProps {
   readonly isDraft?: boolean;
+  readonly onDraftModelOptionsChange?:
+    | ((options: ModelReasoningChange["options"]) => void)
+    | undefined;
   readonly canOperateThread: boolean;
   readonly placeholder: string;
   /** The provider's predicted next prompt; a space typed into the empty composer inserts it. */
@@ -939,6 +947,25 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
+  const applyReasoningChange = ({ prompt, options }: ModelReasoningChange) => {
+    if (!ownsActiveDraft()) return;
+    if (prompt !== draftMessage) props.onChangeDraftMessage(prompt);
+    if (props.isDraft) {
+      props.onDraftModelOptionsChange?.(options);
+    } else {
+      const { instanceId, model } = currentModelSelection;
+      rememberModelOptions(instanceId, model, options);
+      selectThreadModel(
+        {
+          environmentId: props.environmentId,
+          threadId: props.selectedThread.id,
+          draftKey: composerDraftKey,
+        },
+        { ...currentModelSelection, options },
+        messages,
+      );
+    }
+  };
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
@@ -952,6 +979,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
         onPress={openSettings}
+        onReasoningChange={
+          props.interactionLocked ||
+          queuedEdit?.saving ||
+          (props.isDraft && !props.onDraftModelOptionsChange)
+            ? undefined
+            : applyReasoningChange
+        }
       />
     </View>
   );

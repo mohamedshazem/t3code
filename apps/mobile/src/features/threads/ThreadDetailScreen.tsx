@@ -284,6 +284,7 @@ export interface ThreadDetailScreenProps {
       viewportHeight: number,
     ) => React.ReactNode;
     readonly controls: (viewportHeight: number) => React.ReactNode;
+    readonly onModelOptionsChange: NonNullable<ThreadComposerProps["onDraftModelOptionsChange"]>;
     readonly editorRef: React.RefObject<ComposerEditorHandle | null>;
     readonly sendBlockedReason: string | null;
     readonly interactionLocked: boolean;
@@ -2302,6 +2303,7 @@ function ThreadDetailBody(
                     <>
                       <ThreadComposer
                         isDraft={Boolean(props.draftMode)}
+                        onDraftModelOptionsChange={props.draftMode?.onModelOptionsChange}
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}
                         editorRef={composerEditorRef}
